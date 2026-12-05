@@ -1,11 +1,14 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.PreferencesRepository
 import com.example.data.model.CarPreset
+import com.example.data.model.GenerationMode
 import com.example.data.model.HealthResponse
 import com.example.data.model.JobStatusResponse
 import com.example.data.model.PipelineStage
@@ -13,6 +16,10 @@ import com.example.data.model.SavedExportRecord
 import com.example.data.model.TextureCompression
 import com.example.data.model.VehicleType
 import com.example.data.network.DffMakerRepository
+import com.example.data.storage.DownloadSaver
+import com.example.engine.LocalDffTxdGenerator
+import com.example.ui.components.PreviewModel3D
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface ServerHealthUiState {
     data object Idle : ServerHealthUiState
@@ -30,6 +38,7 @@ sealed interface ServerHealthUiState {
 }
 
 data class DffMakerUiState(
+    val generationMode: GenerationMode = GenerationMode.ON_DEVICE,
     val serverUrl: String = "http://10.0.2.2:8000",
     val darkTheme: Boolean = true,
     val selectedImageUri: Uri? = null,
@@ -41,6 +50,8 @@ data class DffMakerUiState(
     val isUploading: Boolean = false,
     val uploadProgress: Float = 0f,
     val activeJob: JobStatusResponse? = null,
+    val preview3D: PreviewModel3D? = null,
+    val canShareLocalPair: Boolean = false,
     val isDownloading: Boolean = false,
     val lastSavedRecord: SavedExportRecord? = null,
     val exportHistory: List<SavedExportRecord> = emptyList(),
@@ -56,18 +67,29 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
     val uiState: StateFlow<DffMakerUiState> = _uiState.asStateFlow()
 
     private var pollingJob: Job? = null
+    private var localGenerationJob: Job? = null
+    private var lastLocalDffBytes: ByteArray? = null
+    private var lastLocalTxdBytes: ByteArray? = null
 
     init {
         viewModelScope.launch {
             prefsRepo.prefsFlow.collect { prefs ->
                 _uiState.update {
                     it.copy(
+                        generationMode = prefs.generationMode,
                         serverUrl = prefs.serverUrl,
                         darkTheme = prefs.darkTheme,
                         exportHistory = prefs.exportHistory
                     )
                 }
             }
+        }
+    }
+
+    fun selectGenerationMode(mode: GenerationMode) {
+        viewModelScope.launch {
+            prefsRepo.setGenerationMode(mode)
+            _uiState.update { it.copy(errorMessage = null) }
         }
     }
 
@@ -143,6 +165,114 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
         val model = state.modelName.ifBlank { "custom_car" }
 
         pollingJob?.cancel()
+        localGenerationJob?.cancel()
+        lastLocalDffBytes = null
+        lastLocalTxdBytes = null
+
+        if (state.generationMode == GenerationMode.ON_DEVICE) {
+            runOnDeviceGeneration(uri, state.carPreset, model, state.textureCompression, onNavigateToPipeline)
+        } else {
+            runRemoteServerGeneration(state.serverUrl, uri, state.vehicleType, state.carPreset, model, state.textureCompression, onNavigateToPipeline)
+        }
+    }
+
+    private fun runOnDeviceGeneration(
+        uri: Uri,
+        preset: CarPreset,
+        modelName: String,
+        compression: TextureCompression,
+        onNavigateToPipeline: () -> Unit
+    ) {
+        _uiState.update {
+            it.copy(
+                isUploading = false,
+                uploadProgress = 0f,
+                errorMessage = null,
+                statusBannerMessage = null,
+                lastSavedRecord = null,
+                preview3D = null,
+                canShareLocalPair = false,
+                activeJob = JobStatusResponse(
+                    jobId = "local_init",
+                    status = PipelineStage.QUEUED,
+                    progress = 5,
+                    message = "Initializing on-device DFF + TXD engine...",
+                    modelName = modelName,
+                    vehicleType = VehicleType.CAR,
+                    carPreset = preset
+                )
+            )
+        }
+        onNavigateToPipeline()
+
+        localGenerationJob = viewModelScope.launch {
+            runCatching {
+                LocalDffTxdGenerator.generateOnDevice(
+                    context = getApplication(),
+                    imageUri = uri,
+                    carPreset = preset,
+                    modelName = modelName,
+                    textureCompression = compression,
+                    onProgress = { progressJob ->
+                        _uiState.update { it.copy(activeJob = progressJob) }
+                    }
+                )
+            }.onSuccess { result ->
+                lastLocalDffBytes = result.dffBytes
+                lastLocalTxdBytes = result.txdBytes
+                val saved = result.savedPaths
+                val validation = result.finalStatus.validation
+                val record = if (saved != null) {
+                    SavedExportRecord(
+                        jobId = result.finalStatus.jobId,
+                        modelName = result.finalStatus.modelName,
+                        dffPath = saved.dffPath,
+                        txdPath = saved.txdPath,
+                        savedAtEpochMs = System.currentTimeMillis(),
+                        triangleCount = validation?.triangleCount ?: 0,
+                        materialCount = validation?.materialCount ?: 0,
+                        maxTextureDimension = validation?.maxTextureDimension ?: 0,
+                        warningCount = validation?.warnings?.size ?: 0,
+                        warnings = validation?.warnings ?: emptyList()
+                    ).also { prefsRepo.addExportRecord(it) }
+                } else null
+
+                _uiState.update {
+                    it.copy(
+                        activeJob = result.finalStatus,
+                        preview3D = result.preview3D,
+                        canShareLocalPair = true,
+                        lastSavedRecord = record,
+                        statusBannerMessage = if (saved != null) {
+                            "Saved ${result.finalStatus.modelName}.dff & ${result.finalStatus.modelName}.txd to /Download/DFFMaker/"
+                        } else null
+                    )
+                }
+            }.onFailure { err ->
+                val msg = err.message ?: "On-device DFF generation failed."
+                _uiState.update { state ->
+                    state.copy(
+                        errorMessage = msg,
+                        activeJob = state.activeJob?.copy(
+                            status = PipelineStage.FAILED,
+                            error = msg,
+                            message = msg
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun runRemoteServerGeneration(
+        serverUrl: String,
+        uri: Uri,
+        vehicleType: VehicleType,
+        carPreset: CarPreset,
+        model: String,
+        compression: TextureCompression,
+        onNavigateToPipeline: () -> Unit
+    ) {
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -156,12 +286,12 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
             }
 
             val submitResult = apiRepo.submitJob(
-                serverUrl = state.serverUrl,
+                serverUrl = serverUrl,
                 imageUri = uri,
-                vehicleType = state.vehicleType,
-                carPreset = state.carPreset,
+                vehicleType = vehicleType,
+                carPreset = carPreset,
                 modelName = model,
-                textureCompression = state.textureCompression,
+                textureCompression = compression,
                 onUploadProgress = { fraction ->
                     _uiState.update { it.copy(uploadProgress = fraction) }
                 }
@@ -184,14 +314,14 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
                         )
                     }
                     onNavigateToPipeline()
-                    startPolling(state.serverUrl, created.jobId)
+                    startPolling(serverUrl, created.jobId)
                 }
                 .onFailure { err ->
                     _uiState.update {
                         it.copy(
                             isUploading = false,
                             uploadProgress = 0f,
-                            errorMessage = "Upload failed: ${err.message ?: "Check backend URL and server status."}"
+                            errorMessage = "Upload failed: ${err.message ?: "Check backend URL or switch to On-Device mode."}"
                         )
                     }
                 }
@@ -231,7 +361,25 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch {
             _uiState.update { it.copy(isDownloading = true, errorMessage = null, statusBannerMessage = null) }
-            apiRepo.downloadAndSaveBundle(state.serverUrl, job.jobId, job.modelName)
+
+            val localDff = lastLocalDffBytes
+            val localTxd = lastLocalTxdBytes
+            val saveResult = if (job.jobId.startsWith("local_") && localDff != null && localTxd != null) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        DownloadSaver.saveRawDffAndTxdPair(
+                            context = getApplication(),
+                            modelName = job.modelName,
+                            dffBytes = localDff,
+                            txdBytes = localTxd
+                        )
+                    }
+                }
+            } else {
+                apiRepo.downloadAndSaveBundle(state.serverUrl, job.jobId, job.modelName)
+            }
+
+            saveResult
                 .onSuccess { paths ->
                     val validation = job.validation
                     val record = SavedExportRecord(
@@ -266,6 +414,19 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun shareGeneratedPair(context: Context) {
+        val job = _uiState.value.activeJob ?: return
+        val dff = lastLocalDffBytes ?: return
+        val txd = lastLocalTxdBytes ?: return
+        val uris = DownloadSaver.prepareShareUris(context, job.modelName, dff, txd)
+        val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "application/octet-stream"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Share ${job.modelName}.dff + .txd"))
+    }
+
     fun deleteHistoryItem(jobId: String) {
         viewModelScope.launch { prefsRepo.removeExportRecord(jobId) }
     }
@@ -277,5 +438,6 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         super.onCleared()
         pollingJob?.cancel()
+        localGenerationJob?.cancel()
     }
 }

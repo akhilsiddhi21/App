@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -89,6 +90,7 @@ private val NAV_ITEMS = listOf(
 @Composable
 fun DffMakerApp(viewModel: DffMakerViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = backStackEntry?.destination
@@ -208,6 +210,7 @@ fun DffMakerApp(viewModel: DffMakerViewModel) {
                         PipelineScreen(
                             uiState = uiState,
                             onDownloadAndSave = viewModel::downloadAndSaveToDownloads,
+                            onSharePair = { viewModel.shareGeneratedPair(context) },
                             onBackToStudio = { navigateTo(StudioRoute) }
                         )
                     }
@@ -224,8 +227,10 @@ fun DffMakerApp(viewModel: DffMakerViewModel) {
 
     if (showServerDialog) {
         ServerSettingsDialog(
+            generationMode = uiState.generationMode,
             currentUrl = uiState.serverUrl,
             healthState = uiState.healthState,
+            onSelectMode = viewModel::selectGenerationMode,
             onSaveAndTest = viewModel::updateAndTestServerUrl,
             onDismiss = { showServerDialog = false }
         )

@@ -1,7 +1,11 @@
 package com.example
 
+import com.example.data.model.CarPreset
 import com.example.data.model.JobStatusResponse
 import com.example.data.model.PipelineStage
+import com.example.engine.ProceduralCarMeshBuilder
+import com.example.engine.RwBinaryWriter
+import com.example.engine.TxdEntry
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,5 +43,32 @@ class ExampleUnitTest {
         assertTrue(parsed.validation?.passed == true)
         assertEquals(9420, parsed.validation?.triangleCount)
         assertEquals(512, parsed.validation?.maxTextureDimension)
+    }
+
+    @Test
+    fun `on-device RenderWare DFF and TXD binary round-trip passes validation`() {
+        val car = ProceduralCarMeshBuilder.build(CarPreset.COUPE)
+        val dffBytes = RwBinaryWriter.writeDff(car.frames, car.parts, car.materials)
+        val dxt1Mip512 = ByteArray(131072) // (512/4)*(512/4)*8 bytes
+        val txdBytes = RwBinaryWriter.writeTxd(
+            listOf(
+                TxdEntry(
+                    name = "car_body_diff",
+                    width = 512,
+                    height = 512,
+                    compression = "DXT1",
+                    mipmaps = listOf(dxt1Mip512)
+                )
+            )
+        )
+
+        val report = RwBinaryWriter.validateGeneratedPair(dffBytes, txdBytes)
+        assertTrue("Expected valid DFF+TXD pair, errors=${report.errors}", report.passed)
+        assertEquals("0x1803FFFF", report.rwVersion)
+        assertTrue("Triangles ${report.triangleCount} must be under 12000", report.triangleCount in 100 until 12000)
+        assertTrue("Materials ${report.materialCount} must be <= 5", report.materialCount <= 5)
+        assertEquals(512, report.maxTextureDimension)
+        assertEquals(4, report.wheelPivots.size)
+        assertTrue(report.missingFrames.isEmpty())
     }
 }

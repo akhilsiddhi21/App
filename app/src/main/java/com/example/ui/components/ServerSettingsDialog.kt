@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.model.GenerationMode
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
@@ -43,8 +45,10 @@ import com.example.ui.viewmodel.ServerHealthUiState
 
 @Composable
 fun ServerSettingsDialog(
+    generationMode: GenerationMode,
     currentUrl: String,
     healthState: ServerHealthUiState,
+    onSelectMode: (GenerationMode) -> Unit,
     onSaveAndTest: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -64,8 +68,37 @@ fun ServerSettingsDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Use Remote TripoSR Server", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (generationMode == GenerationMode.ON_DEVICE)
+                                "Off (Recommended): Builds DFF + TXD directly on your phone."
+                            else
+                                "On: Sends photo to external GPU FastAPI server.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = generationMode == GenerationMode.REMOTE_SERVER,
+                        onCheckedChange = { useRemote ->
+                            onSelectMode(
+                                if (useRemote) GenerationMode.REMOTE_SERVER else GenerationMode.ON_DEVICE
+                            )
+                        },
+                        modifier = Modifier.testTag("toggle_remote_server_switch")
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
                 Text(
-                    text = "Point DFF Maker to your local or cloud GPU FastAPI server running TripoSR + headless Blender.",
+                    text = "Optional: Point DFF Maker to a local or cloud GPU FastAPI server running TripoSR + headless Blender.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

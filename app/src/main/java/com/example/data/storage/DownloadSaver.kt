@@ -55,6 +55,33 @@ object DownloadSaver {
         return SavedPairPaths(dffPath = savedDffPath, txdPath = savedTxdPath)
     }
 
+    fun saveRawDffAndTxdPair(
+        context: Context,
+        modelName: String,
+        dffBytes: ByteArray,
+        txdBytes: ByteArray
+    ): SavedPairPaths {
+        val savedDffPath = saveSingleFile(context, "$modelName.dff", dffBytes)
+        val savedTxdPath = saveSingleFile(context, "$modelName.txd", txdBytes)
+        return SavedPairPaths(dffPath = savedDffPath, txdPath = savedTxdPath)
+    }
+
+    fun prepareShareUris(
+        context: Context,
+        modelName: String,
+        dffBytes: ByteArray,
+        txdBytes: ByteArray
+    ): ArrayList<android.net.Uri> {
+        val exportsDir = File(context.filesDir, "exports").apply { mkdirs() }
+        val dffFile = File(exportsDir, "$modelName.dff").apply { writeBytes(dffBytes) }
+        val txdFile = File(exportsDir, "$modelName.txd").apply { writeBytes(txdBytes) }
+        val authority = "${context.packageName}.fileprovider"
+        return arrayListOf(
+            androidx.core.content.FileProvider.getUriForFile(context, authority, dffFile),
+            androidx.core.content.FileProvider.getUriForFile(context, authority, txdFile)
+        )
+    }
+
     private fun saveSingleFile(context: Context, filename: String, bytes: ByteArray): String {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver

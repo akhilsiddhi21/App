@@ -1,9 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -51,6 +55,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.CarPreset
+import com.example.data.model.GenerationMode
 import com.example.data.model.TextureCompression
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
@@ -84,10 +91,25 @@ fun ModStudioScreen(
     onGenerateClick: () -> Unit,
     onDismissError: () -> Unit
 ) {
+    val context = LocalContext.current
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri -> uri?.let(onPickImage) }
     )
+    val legacyStorageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { _ -> onGenerateClick() }
+    )
+    val triggerGenerate: () -> Unit = {
+        if (uiState.generationMode == GenerationMode.ON_DEVICE &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            legacyStorageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            onGenerateClick()
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -141,6 +163,7 @@ fun ModStudioScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ServerStatusBadge(
+                                generationMode = uiState.generationMode,
                                 serverUrl = uiState.serverUrl,
                                 healthState = uiState.healthState,
                                 onClick = onOpenServerSettings
@@ -476,7 +499,7 @@ fun ModStudioScreen(
                 }
 
                 Button(
-                    onClick = onGenerateClick,
+                    onClick = triggerGenerate,
                     enabled = !uiState.isUploading,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -500,18 +523,23 @@ fun ModStudioScreen(
 
 @Composable
 private fun ServerStatusBadge(
+    generationMode: GenerationMode,
     serverUrl: String,
     healthState: ServerHealthUiState,
     onClick: () -> Unit
 ) {
-    val (dotColor, label) = when (healthState) {
-        ServerHealthUiState.Idle -> MaterialTheme.colorScheme.secondary to "Server: ${serverUrl.removePrefix("http://").removePrefix("https://")}"
-        ServerHealthUiState.Checking -> MaterialTheme.colorScheme.primary to "Checking server..."
-        is ServerHealthUiState.Online -> {
-            val gpuTag = if (healthState.health.cudaAvailable) "GPU Ready" else "CPU Ready"
-            StatusSuccess to "Online • $gpuTag"
+    val (dotColor, label) = if (generationMode == GenerationMode.ON_DEVICE) {
+        StatusSuccess to "Built-In Engine Ready"
+    } else {
+        when (healthState) {
+            ServerHealthUiState.Idle -> MaterialTheme.colorScheme.secondary to "Server: ${serverUrl.removePrefix("http://").removePrefix("https://")}"
+            ServerHealthUiState.Checking -> MaterialTheme.colorScheme.primary to "Checking server..."
+            is ServerHealthUiState.Online -> {
+                val gpuTag = if (healthState.health.cudaAvailable) "GPU Ready" else "CPU Ready"
+                StatusSuccess to "Online • $gpuTag"
+            }
+            is ServerHealthUiState.Offline -> StatusError to "Offline • Tap to setup"
         }
-        is ServerHealthUiState.Offline -> StatusError to "Offline • Tap to setup"
     }
 
     Surface(
@@ -519,6 +547,7 @@ private fun ServerStatusBadge(
         color = Color.Black.copy(alpha = 0.65f),
         border = BorderStroke(1.dp, dotColor.copy(alpha = 0.65f)),
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clickable(onClick = onClick)
             .testTag("server_status_badge")
     ) {

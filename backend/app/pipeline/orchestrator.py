@@ -256,7 +256,7 @@ class JobManager:
                 "--preset",
                 car_preset.value,
                 "--target-tris",
-                "8200",
+                "6800",
                 "--template-json",
                 str(template_json_path),
             ]

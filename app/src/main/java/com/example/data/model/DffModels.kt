@@ -4,6 +4,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class GenerationMode(val label: String, val subtitle: String) {
+    @SerialName("on_device")
+    ON_DEVICE("On-Device (No PC)", "Builds real RW 0x1803FFFF DFF + TXD directly on phone"),
+    @SerialName("remote_server")
+    REMOTE_SERVER("Remote GPU Server", "Uses TripoSR + Headless Blender FastAPI server")
+}
+
+@Serializable
 enum class VehicleType(val apiValue: String, val displayLabel: String) {
     @SerialName("car")
     CAR("car", "Car (GTA SA 4-Wheel)")

@@ -201,7 +201,7 @@ def write_dff(clump: RWClump, output_path: Path) -> None:
             mat_payload = bytearray()
             mat_payload += _pack_chunk(RW_STRUCT, mat_struct, rw_ver)
             if is_textured and mat.texture_name:
-                tex_struct = struct.pack("<HH", 0x1106, 0x0101)
+                tex_struct = struct.pack("<HBB", 0x1106, 1, 0)
                 tex_payload = (
                     _pack_chunk(RW_STRUCT, tex_struct, rw_ver)
                     + _pack_rw_string(mat.texture_name[:31], rw_ver)

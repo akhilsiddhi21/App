@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.PipelineStage
 import com.example.data.model.ValidationReport
+import com.example.ui.components.Car3DPreviewCanvas
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
@@ -79,6 +81,7 @@ private val ORDERED_STEPS = listOf(
 fun PipelineScreen(
     uiState: DffMakerUiState,
     onDownloadAndSave: () -> Unit,
+    onSharePair: () -> Unit,
     onBackToStudio: () -> Unit
 ) {
     val job = uiState.activeJob
@@ -299,6 +302,11 @@ fun PipelineScreen(
                     }
                 }
 
+                // Interactive 3D Car Viewport (drag to orbit, inspect wheel pivots)
+                uiState.preview3D?.let { preview ->
+                    Car3DPreviewCanvas(preview = preview)
+                }
+
                 // Validation Report & Download CTA when completed
                 job.validation?.let { report ->
                     ValidationReportCard(report = report)
@@ -353,6 +361,20 @@ fun PipelineScreen(
                             Icon(Icons.Rounded.Download, contentDescription = null)
                             Spacer(Modifier.width(10.dp))
                             Text(stringResource(R.string.download_save_cta))
+                        }
+                    }
+
+                    if (uiState.canShareLocalPair) {
+                        OutlinedButton(
+                            onClick = onSharePair,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("share_pair_button")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Share .dff + .txd to ZArchiver / TXD Tool")
                         }
                     }
                 }
