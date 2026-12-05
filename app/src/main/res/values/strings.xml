@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">DFF Maker</string>
+    <string name="app_tagline">Photo to GTA SA Android DFF + TXD Mod Pipeline</string>
+    <string name="nav_studio">Mod Studio</string>
+    <string name="nav_pipeline">Pipeline</string>
+    <string name="nav_exports">Exports</string>
+    <string name="pick_car_photo">Select Car Photo</string>
+    <string name="replace_car_photo">Change Photo</string>
+    <string name="vehicle_type_label">Vehicle Class</string>
+    <string name="vehicle_type_car">Car (4-Wheel Sedan / Coupe)</string>
+    <string name="generate_cta">Generate DFF + TXD</string>
+    <string name="download_save_cta">Save to /Download/DFFMaker/</string>
+    <string name="server_settings_title">Backend Server</string>
+    <string name="test_connection">Test Server</string>
+    <string name="error_no_photo">Select a reference car photo first.</string>
+    <string name="error_invalid_server">Enter a valid http:// or https:// backend URL.</string>
+</resources>

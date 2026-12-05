@@ -1,0 +1,6 @@
+{
+  "name": "DFF Maker",
+  "description": "Convert car reference photos into GTA San Andreas Android game-ready RenderWare DFF and TXD mods via TripoSR, headless Blender, and compressed mobile textures.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
