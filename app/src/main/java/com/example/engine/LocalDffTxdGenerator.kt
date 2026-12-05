@@ -1,18 +1,22 @@
 package com.example.engine
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import com.example.data.model.CarPreset
 import com.example.data.model.JobStatusResponse
+import com.example.data.model.PhotoAngleHint
 import com.example.data.model.PipelineStage
 import com.example.data.model.StageLog
 import com.example.data.model.TextureCompression
+import com.example.data.model.VehicleLengthScale
 import com.example.data.model.VehicleType
 import com.example.data.storage.DownloadSaver
 import com.example.data.storage.SavedPairPaths
 import com.example.ui.components.PreviewModel3D
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.UUID
 
 data class LocalGenerationResult(
@@ -24,15 +28,19 @@ data class LocalGenerationResult(
 )
 
 /**
- * Generates game-ready RenderWare 0x1803FFFF DFF + TXD pairs completely on-device
- * without requiring a PC or external GPU server.
+ * Generates photo-faithful RenderWare 0x1803FFFF DFF + TXD pairs completely on-device
+ * by extracting silhouette contours, wheel circles, multi-angle width carving, and
+ * projective 512x512 photo textures directly from the user's photo(s).
  */
 object LocalDffTxdGenerator {
 
     suspend fun generateOnDevice(
         context: Context,
-        imageUri: Uri,
-        carPreset: CarPreset,
+        primaryImageUri: Uri,
+        frontImageUri: Uri? = null,
+        rearImageUri: Uri? = null,
+        angleHint: PhotoAngleHint = PhotoAngleHint.AUTO,
+        lengthScale: VehicleLengthScale = VehicleLengthScale.AUTO,
         modelName: String,
         textureCompression: TextureCompression,
         onProgress: (JobStatusResponse) -> Unit
@@ -51,34 +59,66 @@ object LocalDffTxdGenerator {
                     message = message,
                     modelName = safeModel,
                     vehicleType = VehicleType.CAR,
-                    carPreset = carPreset,
+                    carPreset = CarPreset.SEDAN,
                     logs = logs.toList()
                 )
             )
         }
 
-        emit(PipelineStage.QUEUED, 8, "Starting on-device RenderWare pipeline...")
+        emit(PipelineStage.QUEUED, 8, "Starting photo-to-3D RenderWare reconstruction...")
 
-        // 1. Analyze photo foreground silhouette & paint + build 512x512 UV texture atlas
-        emit(PipelineStage.TRIPOSR, 22, "Analyzing car silhouette, paint palette & textures...")
-        val photoStyle = PhotoCarAnalyzer.analyzeAndBuildAtlas(context, imageUri)
+        // 1. Extract silhouette contour, wheel circles & projective photo UV atlas
+        val viewCount = 1 + (if (frontImageUri != null) 1 else 0) + (if (rearImageUri != null) 1 else 0)
+        emit(
+            PipelineStage.TRIPOSR,
+            24,
+            "Extracting silhouette & projective textures from $viewCount photo${if (viewCount > 1) "s" else ""}..."
+        )
+        val analyzed = PhotoCarAnalyzer.analyzeAndBuildBlueprint(
+            context = context,
+            primaryImageUri = primaryImageUri,
+            frontImageUri = frontImageUri,
+            rearImageUri = rearImageUri,
+            angleHint = angleHint,
+            lengthScale = lengthScale
+        )
+        val bp = analyzed.blueprint
 
-        // 2. Build sculpted GTA SA car geometry oriented to Y+ forward, Z+ up
-        emit(PipelineStage.BLENDER_CLEAN, 42, "Sculpting <12k triangle ${carPreset.label} body & wheel arches...")
-        val carModel = ProceduralCarMeshBuilder.build(carPreset, photoStyle.silhouetteHeightScale)
+        // Create lightweight 128x128 preview pixel buffer from the baked 512x512 photo atlas
+        val previewSize = 128
+        val previewBmp = Bitmap.createScaledBitmap(analyzed.textureAtlas, previewSize, previewSize, true)
+        val previewPixels = IntArray(previewSize * previewSize)
+        previewBmp.getPixels(previewPixels, 0, previewSize, 0, 0, previewSize, previewSize)
+        previewBmp.recycle()
 
-        // 3. Split parts & wheel pivots
-        emit(PipelineStage.PART_SPLIT, 58, "Mapping chassis, 4 wheel dummies & ok/dam variants...")
+        // 2. Carve 24-station 3D body mesh directly from the photo silhouette
+        val dimTag = String.format(
+            Locale.US,
+            "%.2fm × %.2fm × %.2fm",
+            bp.halfWidthMeters * 2f,
+            bp.totalLengthMeters,
+            bp.totalHeightMeters
+        )
+        emit(
+            PipelineStage.BLENDER_CLEAN,
+            44,
+            "Carving 24-slice 3D silhouette ($dimTag • ${bp.detectedAngleLabel})..."
+        )
+        val carModel = ProceduralCarMeshBuilder.build(bp)
+
+        // 3. Split GTA SA hierarchy parts & wheel axle pivots
+        emit(PipelineStage.PART_SPLIT, 60, "Splitting chassis, 4 detected wheel pivots & ok/dam panels...")
 
         // 4. Mipmaps & Mobile Texture Encoding
-        emit(PipelineStage.TEXTURE_PREP, 72, "Building 512x512 mipmaps & compressing (${textureCompression.label})...")
-        val mips = DxtEncoder.buildMipmapChain(photoStyle.textureAtlas, maxDim = 512)
+        emit(PipelineStage.TEXTURE_PREP, 74, "Baking 512x512 projective photo atlas (${textureCompression.label})...")
+        val mips = DxtEncoder.buildMipmapChain(analyzed.textureAtlas, maxDim = 512)
         val useRgba = textureCompression == TextureCompression.RGBA32
         val compTag = if (useRgba) "RGBA32" else "DXT1"
         val encodedMips = mips.map { bmp ->
             if (useRgba) DxtEncoder.encodeBitmapToBgra32(bmp) else DxtEncoder.encodeBitmapToDxt1(bmp)
         }
         mips.forEach { if (!it.isRecycled) it.recycle() }
+        if (!analyzed.textureAtlas.isRecycled) analyzed.textureAtlas.recycle()
 
         // 5. Write DFF (0x1803FFFF)
         emit(PipelineStage.EXPORT_DFF, 84, "Writing RenderWare 0x1803FFFF DFF binary...")
@@ -107,6 +147,9 @@ object LocalDffTxdGenerator {
             if (useRgba) {
                 add("Uncompressed RGBA32 selected; DXT1 is recommended for lower mobile VRAM usage.")
             }
+            if (frontImageUri == null || rearImageUri == null) {
+                add("Tip: Add optional Front/Rear photos in Studio for real photo grille & taillights.")
+            }
         }
         val report = RwBinaryWriter.validateGeneratedPair(dffBytes, txdBytes, extraWarnings = extraWarnings)
         if (!report.passed) {
@@ -132,10 +175,10 @@ object LocalDffTxdGenerator {
             jobId = jobId,
             status = PipelineStage.COMPLETED,
             progress = 100,
-            message = "Saved ${safeModel}.dff + ${safeModel}.txd to /Download/DFFMaker/",
+            message = "Saved ${safeModel}.dff + ${safeModel}.txd ($dimTag) to /Download/DFFMaker/",
             modelName = safeModel,
             vehicleType = VehicleType.CAR,
-            carPreset = carPreset,
+            carPreset = CarPreset.SEDAN,
             logs = logs.toList(),
             validation = report,
             dffFilename = "$safeModel.dff",
@@ -150,7 +193,10 @@ object LocalDffTxdGenerator {
             preview3D = PreviewModel3D(
                 frames = carModel.frames,
                 parts = carModel.parts,
-                bodyColorArgb = photoStyle.bodyColor
+                bodyColorArgb = bp.bodyColor,
+                texturePreviewPixels = previewPixels,
+                texturePreviewSize = previewSize,
+                subtitle = "$dimTag • ${bp.detectedAngleLabel} • Drag to orbit 360°"
             ),
             savedPaths = savedPaths
         )

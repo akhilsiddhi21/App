@@ -47,7 +47,8 @@ class ExampleUnitTest {
 
     @Test
     fun `on-device RenderWare DFF and TXD binary round-trip passes validation`() {
-        val car = ProceduralCarMeshBuilder.build(CarPreset.COUPE)
+        val blueprint = com.example.engine.PhotoCarAnalyzer.buildDefaultBlueprint()
+        val car = ProceduralCarMeshBuilder.build(blueprint)
         val dffBytes = RwBinaryWriter.writeDff(car.frames, car.parts, car.materials)
         val dxt1Mip512 = ByteArray(131072) // (512/4)*(512/4)*8 bytes
         val txdBytes = RwBinaryWriter.writeTxd(

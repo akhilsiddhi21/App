@@ -192,7 +192,10 @@ fun DffMakerApp(viewModel: DffMakerViewModel) {
                         ModStudioScreen(
                             uiState = uiState,
                             onPickImage = viewModel::selectImage,
-                            onSelectPreset = viewModel::selectCarPreset,
+                            onPickFrontImage = viewModel::selectFrontImage,
+                            onPickRearImage = viewModel::selectRearImage,
+                            onSelectAngleHint = viewModel::selectPhotoAngleHint,
+                            onSelectLengthScale = viewModel::selectVehicleLengthScale,
                             onModelNameChange = viewModel::updateModelName,
                             onSelectCompression = viewModel::selectTextureCompression,
                             onOpenServerSettings = {

@@ -167,7 +167,7 @@ fun PipelineScreen(
                                     style = MaterialTheme.typography.titleLarge
                                 )
                                 Text(
-                                    text = "Job ${job.jobId} • ${job.carPreset.label}",
+                                    text = "Job ${job.jobId} • Photo-Reconstructed 3D",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

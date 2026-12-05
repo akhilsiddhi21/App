@@ -11,9 +11,11 @@ import com.example.data.model.CarPreset
 import com.example.data.model.GenerationMode
 import com.example.data.model.HealthResponse
 import com.example.data.model.JobStatusResponse
+import com.example.data.model.PhotoAngleHint
 import com.example.data.model.PipelineStage
 import com.example.data.model.SavedExportRecord
 import com.example.data.model.TextureCompression
+import com.example.data.model.VehicleLengthScale
 import com.example.data.model.VehicleType
 import com.example.data.network.DffMakerRepository
 import com.example.data.storage.DownloadSaver
@@ -42,6 +44,10 @@ data class DffMakerUiState(
     val serverUrl: String = "http://10.0.2.2:8000",
     val darkTheme: Boolean = true,
     val selectedImageUri: Uri? = null,
+    val frontImageUri: Uri? = null,
+    val rearImageUri: Uri? = null,
+    val photoAngleHint: PhotoAngleHint = PhotoAngleHint.AUTO,
+    val vehicleLengthScale: VehicleLengthScale = VehicleLengthScale.AUTO,
     val vehicleType: VehicleType = VehicleType.CAR,
     val carPreset: CarPreset = CarPreset.SEDAN,
     val modelName: String = "custom_car",
@@ -101,6 +107,22 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
                 statusBannerMessage = null
             )
         }
+    }
+
+    fun selectFrontImage(uri: Uri?) {
+        _uiState.update { it.copy(frontImageUri = uri, errorMessage = null) }
+    }
+
+    fun selectRearImage(uri: Uri?) {
+        _uiState.update { it.copy(rearImageUri = uri, errorMessage = null) }
+    }
+
+    fun selectPhotoAngleHint(hint: PhotoAngleHint) {
+        _uiState.update { it.copy(photoAngleHint = hint) }
+    }
+
+    fun selectVehicleLengthScale(scale: VehicleLengthScale) {
+        _uiState.update { it.copy(vehicleLengthScale = scale) }
     }
 
     fun selectCarPreset(preset: CarPreset) {
@@ -170,7 +192,16 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
         lastLocalTxdBytes = null
 
         if (state.generationMode == GenerationMode.ON_DEVICE) {
-            runOnDeviceGeneration(uri, state.carPreset, model, state.textureCompression, onNavigateToPipeline)
+            runOnDeviceGeneration(
+                uri = uri,
+                frontUri = state.frontImageUri,
+                rearUri = state.rearImageUri,
+                angleHint = state.photoAngleHint,
+                lengthScale = state.vehicleLengthScale,
+                modelName = model,
+                compression = state.textureCompression,
+                onNavigateToPipeline = onNavigateToPipeline
+            )
         } else {
             runRemoteServerGeneration(state.serverUrl, uri, state.vehicleType, state.carPreset, model, state.textureCompression, onNavigateToPipeline)
         }
@@ -178,7 +209,10 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
 
     private fun runOnDeviceGeneration(
         uri: Uri,
-        preset: CarPreset,
+        frontUri: Uri?,
+        rearUri: Uri?,
+        angleHint: PhotoAngleHint,
+        lengthScale: VehicleLengthScale,
         modelName: String,
         compression: TextureCompression,
         onNavigateToPipeline: () -> Unit
@@ -196,10 +230,10 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
                     jobId = "local_init",
                     status = PipelineStage.QUEUED,
                     progress = 5,
-                    message = "Initializing on-device DFF + TXD engine...",
+                    message = "Initializing photo-to-3D RenderWare engine...",
                     modelName = modelName,
                     vehicleType = VehicleType.CAR,
-                    carPreset = preset
+                    carPreset = CarPreset.SEDAN
                 )
             )
         }
@@ -209,8 +243,11 @@ class DffMakerViewModel(application: Application) : AndroidViewModel(application
             runCatching {
                 LocalDffTxdGenerator.generateOnDevice(
                     context = getApplication(),
-                    imageUri = uri,
-                    carPreset = preset,
+                    primaryImageUri = uri,
+                    frontImageUri = frontUri,
+                    rearImageUri = rearUri,
+                    angleHint = angleHint,
+                    lengthScale = lengthScale,
                     modelName = modelName,
                     textureCompression = compression,
                     onProgress = { progressJob ->

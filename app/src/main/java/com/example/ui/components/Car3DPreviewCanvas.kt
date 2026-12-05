@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -46,12 +47,16 @@ import com.example.engine.RwFrameDef
 import com.example.engine.RwMeshPart
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 data class PreviewModel3D(
     val frames: List<RwFrameDef>,
     val parts: List<RwMeshPart>,
-    val bodyColorArgb: Int
+    val bodyColorArgb: Int,
+    val texturePreviewPixels: IntArray? = null,
+    val texturePreviewSize: Int = 128,
+    val subtitle: String = "Drag to orbit 360° • GTA SA Y+ Forward / Z+ Up"
 )
 
 private data class ProjectedTri(
@@ -67,12 +72,11 @@ fun Car3DPreviewCanvas(
     preview: PreviewModel3D,
     modifier: Modifier = Modifier
 ) {
-    var yaw by remember { mutableFloatStateOf(0.65f) }
-    var pitch by remember { mutableFloatStateOf(0.32f) }
-    var showWireframe by remember { mutableStateOf(true) }
+    var yaw by remember { mutableFloatStateOf(0.72f) }
+    var pitch by remember { mutableFloatStateOf(0.28f) }
+    var showWireframe by remember { mutableStateOf(false) }
     var showPivots by remember { mutableStateOf(true) }
 
-    // Precompute world-space offset per frame
     val worldOffsets = remember(preview.frames) {
         val offsets = Array(preview.frames.size) { FloatArray(3) }
         for (i in preview.frames.indices) {
@@ -90,8 +94,7 @@ fun Car3DPreviewCanvas(
         preview.frames.mapIndexed { idx, f -> f.name to idx }.toMap()
     }
 
-    // Build render instances (skip _dam variants and clone wheel_rf_dummy onto all 4 wheel dummies)
-    val renderInstances = remember(preview) {
+    val renderInstances = remember(preview.parts, preview.frames) {
         val list = mutableListOf<Pair<FloatArray, RwMeshPart>>()
         var wheelPart: RwMeshPart? = null
         for (part in preview.parts) {
@@ -122,6 +125,8 @@ fun Car3DPreviewCanvas(
     }
 
     val bodyColor = Color(preview.bodyColorArgb)
+    val texPixels = preview.texturePreviewPixels
+    val texSize = preview.texturePreviewSize
 
     Card(
         shape = MaterialTheme.shapes.large,
@@ -135,7 +140,10 @@ fun Car3DPreviewCanvas(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         Icons.Rounded.ViewInAr,
                         contentDescription = null,
@@ -143,9 +151,9 @@ fun Car3DPreviewCanvas(
                     )
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text("3D DFF Mesh Preview", style = MaterialTheme.typography.titleMedium)
+                        Text("3D Photo-Mapped DFF Preview", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Drag to orbit 360° • GTA SA Y+ Forward / Z+ Up",
+                            preview.subtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -153,8 +161,8 @@ fun Car3DPreviewCanvas(
                 }
                 IconButton(
                     onClick = {
-                        yaw = 0.65f
-                        pitch = 0.32f
+                        yaw = 0.72f
+                        pitch = 0.28f
                     },
                     modifier = Modifier.testTag("reset_3d_view_button")
                 ) {
@@ -167,7 +175,7 @@ fun Car3DPreviewCanvas(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(236.dp)
+                    .height(250.dp)
                     .background(
                         Brush.radialGradient(
                             colors = listOf(Color(0xFF1A2232), Color(0xFF0A0D13))
@@ -191,16 +199,14 @@ fun Car3DPreviewCanvas(
                     val cosP = cos(pitch); val sinP = sin(pitch)
 
                     fun project(x: Float, y: Float, z: Float): FloatArray {
-                        // GTA SA coords: X right, Y forward, Z up
                         val rx = x * cosY - y * sinY
                         val ry = x * sinY + y * cosY
                         val rz = z * cosP + ry * sinP
                         val depth = ry * cosP - z * sinP
-                        val persp = 6.2f / (6.2f + depth * 0.45f).coerceAtLeast(1.5f)
+                        val persp = 6.4f / (6.4f + depth * 0.45f).coerceAtLeast(1.5f)
                         return floatArrayOf(cx + rx * scale * persp, cy - rz * scale * persp, depth)
                     }
 
-                    // Draw subtle ground CAD grid
                     val gridColor = Color(0xFF38BDF8).copy(alpha = 0.14f)
                     for (g in -3..3) {
                         val a = project(g.toFloat(), -3f, -0.68f)
@@ -217,31 +223,51 @@ fun Car3DPreviewCanvas(
                         val ox = offset[0]; val oy = offset[1]; val oz = offset[2]
                         val verts = part.vertices
                         val norms = part.normals
+                        val uvs = part.uvs
                         val tris = part.triangles
                         var t = 0
                         while (t + 3 < tris.size) {
-                            val i0 = tris[t] * 3
-                            val i1 = tris[t + 1] * 3
-                            val i2 = tris[t + 2] * 3
+                            val vIdx0 = tris[t]
+                            val vIdx1 = tris[t + 1]
+                            val vIdx2 = tris[t + 2]
                             val matId = tris[t + 3]
+
+                            val i0 = vIdx0 * 3
+                            val i1 = vIdx1 * 3
+                            val i2 = vIdx2 * 3
 
                             val p0 = project(verts[i0] + ox, verts[i0 + 1] + oy, verts[i0 + 2] + oz)
                             val p1 = project(verts[i1] + ox, verts[i1 + 1] + oy, verts[i1 + 2] + oz)
                             val p2 = project(verts[i2] + ox, verts[i2 + 1] + oy, verts[i2 + 2] + oz)
 
                             val nx = norms[i0]; val ny = norms[i0 + 1]; val nz = norms[i0 + 2]
-                            val light = (0.38f + max(0f, nx * 0.35f + ny * 0.42f + nz * 0.82f) * 0.62f).coerceIn(0.28f, 1.0f)
+                            val light = (0.48f + max(0f, nx * 0.35f + ny * 0.42f + nz * 0.84f) * 0.52f).coerceIn(0.38f, 1.05f)
 
-                            val base = when (matId) {
-                                1 -> Color(0xFF282C34)
-                                2 -> Color(0xFF2B3F56)
-                                else -> bodyColor
+                            val base = if (texPixels != null && uvs.size > max(vIdx0, max(vIdx1, vIdx2)) * 2 + 1) {
+                                val uMean = ((uvs[vIdx0 * 2] + uvs[vIdx1 * 2] + uvs[vIdx2 * 2]) / 3f).coerceIn(0f, 1f)
+                                val vMean = ((uvs[vIdx0 * 2 + 1] + uvs[vIdx1 * 2 + 1] + uvs[vIdx2 * 2 + 1]) / 3f).coerceIn(0f, 1f)
+                                val tx = (uMean * (texSize - 1)).roundToInt().coerceIn(0, texSize - 1)
+                                val ty = (vMean * (texSize - 1)).roundToInt().coerceIn(0, texSize - 1)
+                                val argb = texPixels[ty * texSize + tx]
+                                Color(
+                                    red = AndroidColor.red(argb) / 255f,
+                                    green = AndroidColor.green(argb) / 255f,
+                                    blue = AndroidColor.blue(argb) / 255f,
+                                    alpha = 1f
+                                )
+                            } else {
+                                when (matId) {
+                                    1 -> Color(0xFF282C34)
+                                    2 -> Color(0xFF2B3F56)
+                                    else -> bodyColor
+                                }
                             }
+
                             val shaded = Color(
                                 red = (base.red * light).coerceIn(0f, 1f),
                                 green = (base.green * light).coerceIn(0f, 1f),
                                 blue = (base.blue * light).coerceIn(0f, 1f),
-                                alpha = if (matId == 2) 0.88f else 1f
+                                alpha = if (matId == 2) 0.90f else 1f
                             )
 
                             projectedTris.add(
@@ -257,7 +283,6 @@ fun Car3DPreviewCanvas(
                         }
                     }
 
-                    // Painter's algorithm back-to-front
                     projectedTris.sortByDescending { it.depth }
 
                     val wireColor = Color(0xFF38BDF8).copy(alpha = 0.28f)
@@ -274,7 +299,6 @@ fun Car3DPreviewCanvas(
                         }
                     }
 
-                    // Draw Wheel Dummy Pivot Crosshairs
                     if (showPivots) {
                         val pivotColor = Color(0xFFFF9E1B)
                         for ((_, wp) in wheelDummyPositions) {

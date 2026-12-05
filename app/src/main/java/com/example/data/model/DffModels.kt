@@ -20,11 +20,27 @@ enum class VehicleType(val apiValue: String, val displayLabel: String) {
 @Serializable
 enum class CarPreset(val apiValue: String, val label: String, val dimensionsHint: String) {
     @SerialName("sedan")
-    SEDAN("sedan", "Sedan", "1.96 × 4.55 × 1.44 m"),
+    SEDAN("sedan", "Auto / Sedan", "1.96 × 4.55 × 1.44 m"),
     @SerialName("coupe")
     COUPE("coupe", "Coupe / Sports", "1.98 × 4.38 × 1.32 m"),
     @SerialName("suv")
     SUV("suv", "SUV / Utility", "2.08 × 4.72 × 1.78 m")
+}
+
+@Serializable
+enum class PhotoAngleHint(val label: String, val subtitle: String) {
+    AUTO("Auto", "Detect angle & facing direction from photo"),
+    SIDE("Side View", "Best for exact roofline, hood & wheelbases"),
+    THREE_QUARTER("3/4 Angle", "Unwarps perspective + samples front fascia"),
+    FRONT_REAR("Front / Rear", "Symmetric height & wide fascia focus")
+}
+
+@Serializable
+enum class VehicleLengthScale(val label: String, val meters: Float) {
+    AUTO("Auto (Photo)", 4.48f),
+    COMPACT("Compact ~3.9m", 3.90f),
+    STANDARD("Standard ~4.5m", 4.50f),
+    LONG("Long ~5.1m", 5.10f)
 }
 
 @Serializable

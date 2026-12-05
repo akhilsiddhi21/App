@@ -132,10 +132,10 @@ object RwBinaryWriter {
                     writeByte(255); writeByte(255); writeByte(255); writeByte(255)
                 }
 
-                // UVs (flip V for RenderWare)
+                // UVs (Bitmap/D3D9 top-down V convention matching TXD row order)
                 for (i in 0 until numVerts) {
                     writeFloat(part.uvs[i * 2])
-                    writeFloat(1f - part.uvs[i * 2 + 1])
+                    writeFloat(part.uvs[i * 2 + 1])
                 }
 
                 // Triangles: RenderWare order (v2, v1, matId, v3)

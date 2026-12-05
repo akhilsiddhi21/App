@@ -7,12 +7,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,11 +27,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Dns
@@ -39,8 +44,8 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.Texture
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -69,11 +74,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.data.model.CarPreset
 import com.example.data.model.GenerationMode
+import com.example.data.model.PhotoAngleHint
 import com.example.data.model.TextureCompression
+import com.example.data.model.VehicleLengthScale
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.viewmodel.DffMakerUiState
@@ -83,7 +90,10 @@ import com.example.ui.viewmodel.ServerHealthUiState
 fun ModStudioScreen(
     uiState: DffMakerUiState,
     onPickImage: (Uri) -> Unit,
-    onSelectPreset: (CarPreset) -> Unit,
+    onPickFrontImage: (Uri?) -> Unit,
+    onPickRearImage: (Uri?) -> Unit,
+    onSelectAngleHint: (PhotoAngleHint) -> Unit,
+    onSelectLengthScale: (VehicleLengthScale) -> Unit,
     onModelNameChange: (String) -> Unit,
     onSelectCompression: (TextureCompression) -> Unit,
     onOpenServerSettings: () -> Unit,
@@ -92,9 +102,17 @@ fun ModStudioScreen(
     onDismissError: () -> Unit
 ) {
     val context = LocalContext.current
-    val photoPickerLauncher = rememberLauncherForActivityResult(
+    val primaryPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri -> uri?.let(onPickImage) }
+    )
+    val frontPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri -> if (uri != null) onPickFrontImage(uri) }
+    )
+    val rearPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri -> if (uri != null) onPickRearImage(uri) }
     )
     val legacyStorageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -133,7 +151,7 @@ fun ModStudioScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(176.dp)
+                            .height(172.dp)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_dff_hero_banner_1796484833605),
@@ -154,7 +172,6 @@ fun ModStudioScreen(
                                 )
                         )
 
-                        // Top utility chips (Server + Theme toggle)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -196,7 +213,7 @@ fun ModStudioScreen(
                                 color = Color.White
                             )
                             Text(
-                                text = "RW 0x1803FFFF • <12k Tris • ≤512px POT • ≤5 Mats",
+                                text = "Photo-to-3D Silhouette Carver • RW 0x1803FFFF • <12k Tris",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.secondary
                             )
@@ -235,7 +252,7 @@ fun ModStudioScreen(
                     }
                 }
 
-                // 1. Reference Car Photo Picker Card
+                // 1. Reference Car Photo(s) Card (Supports Any Vehicle + Multi-Angle Views)
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -252,7 +269,14 @@ fun ModStudioScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("1. Reference Car Image", style = MaterialTheme.typography.titleLarge)
+                            Column {
+                                Text("1. Your Vehicle Photo(s)", style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    "Any car, SUV, truck, jeep or supercar — shape & texture build straight from your image",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
 
                         if (uiState.selectedImageUri != null) {
@@ -272,7 +296,7 @@ fun ModStudioScreen(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    photoPickerLauncher.launch(
+                                    primaryPhotoPicker.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 },
@@ -295,7 +319,7 @@ fun ModStudioScreen(
                                     .height(172.dp)
                                     .clip(MaterialTheme.shapes.medium)
                                     .clickable {
-                                        photoPickerLauncher.launch(
+                                        primaryPhotoPicker.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     }
@@ -320,17 +344,55 @@ fun ModStudioScreen(
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                     Text(
-                                        text = "3/4 front-angle clean car photo yields the best TripoSR chassis & wheel arches",
+                                        text = "Side or 3/4 view extracts exact roofline, hood, wheels & photo texture",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
+
+                        // Optional Multi-Angle Slots (Front + Rear)
+                        Text(
+                            text = "Optional Multi-Angle Boost (Add Front / Rear for real grille, lights & width)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ExtraAngleSlot(
+                                label = "Front View",
+                                imageUri = uiState.frontImageUri,
+                                onPick = {
+                                    frontPhotoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                onClear = { onPickFrontImage(null) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("pick_front_angle_slot")
+                            )
+                            ExtraAngleSlot(
+                                label = "Rear View",
+                                imageUri = uiState.rearImageUri,
+                                onPick = {
+                                    rearPhotoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                onClear = { onPickRearImage(null) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("pick_rear_angle_slot")
+                            )
+                        }
                     }
                 }
 
-                // 2. Vehicle Class & GTA SA Hierarchy Configuration Card
+                // 2. Photo Angle & GTA SA Export Settings Card (No rigid presets!)
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -347,10 +409,10 @@ fun ModStudioScreen(
                                 tint = MaterialTheme.colorScheme.secondary
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("2. Vehicle Hierarchy & Output", style = MaterialTheme.typography.titleLarge)
+                            Text("2. 3D Reconstruction & Output", style = MaterialTheme.typography.titleLarge)
                         }
 
-                        // Vehicle Type (Car active)
+                        // Dynamic Silhouette Badge
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
@@ -363,17 +425,17 @@ fun ModStudioScreen(
                             ) {
                                 Icon(
                                     Icons.Rounded.CheckCircle,
-                                    contentDescription = "Car vehicle class selected",
+                                    contentDescription = "Auto 3D reconstruction enabled",
                                     tint = MaterialTheme.colorScheme.secondary
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = stringResource(R.string.vehicle_type_car),
+                                        text = "Photo-Driven 24-Slice 3D Shape",
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                     Text(
-                                        text = "Splits chassis, 4 wheel dummies, bonnet/boot/doors/bumpers (_ok & _dam)",
+                                        text = "Carves body profile, wheel arches & projective TXD directly from your photo(s)",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -381,38 +443,67 @@ fun ModStudioScreen(
                             }
                         }
 
-                        // Body Proportion Preset
+                        // Camera Angle Hint
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Rounded.Tune,
+                                    Icons.Rounded.CameraAlt,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text("Scale Preset (GTA SA Y-Forward, Z-Up)", style = MaterialTheme.typography.bodyMedium)
+                                Text("Primary Photo Camera Angle", style = MaterialTheme.typography.bodyMedium)
                             }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                CarPreset.entries.forEach { preset ->
+                                PhotoAngleHint.entries.forEach { hint ->
                                     FilterChip(
-                                        selected = uiState.carPreset == preset,
-                                        onClick = { onSelectPreset(preset) },
-                                        label = { Text(preset.label) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("preset_${preset.apiValue}")
+                                        selected = uiState.photoAngleHint == hint,
+                                        onClick = { onSelectAngleHint(hint) },
+                                        label = { Text(hint.label) },
+                                        modifier = Modifier.testTag("angle_${hint.name.lowercase()}")
                                     )
                                 }
                             }
                             Text(
-                                text = "Target bounds: ${uiState.carPreset.dimensionsHint}",
+                                text = uiState.photoAngleHint.subtitle,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+
+                        // Vehicle World Length Scale
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.Straighten,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("GTA SA Length Scale", style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                VehicleLengthScale.entries.forEach { scale ->
+                                    FilterChip(
+                                        selected = uiState.vehicleLengthScale == scale,
+                                        onClick = { onSelectLengthScale(scale) },
+                                        label = { Text(scale.label) },
+                                        modifier = Modifier.testTag("length_${scale.name.lowercase()}")
+                                    )
+                                }
+                            }
                         }
 
                         // Output Mod Name
@@ -469,7 +560,6 @@ fun ModStudioScreen(
                     }
                 }
 
-                // Upload Progress + Primary CTA
                 if (uiState.isUploading) {
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -522,6 +612,90 @@ fun ModStudioScreen(
 }
 
 @Composable
+private fun ExtraAngleSlot(
+    label: String,
+    imageUri: Uri?,
+    onPick: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(
+            1.dp,
+            if (imageUri != null) MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+        ),
+        modifier = modifier
+            .height(84.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onPick)
+    ) {
+        if (imageUri != null) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = imageUri,
+                    contentDescription = label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.35f))
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(28.dp)
+                        .clickable(onClick = onClear)
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Remove $label",
+                        tint = Color.White,
+                        modifier = Modifier.padding(5.dp)
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    Icons.Rounded.AddAPhoto,
+                    contentDescription = "Add $label",
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "+ $label",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ServerStatusBadge(
     generationMode: GenerationMode,
     serverUrl: String,
@@ -529,7 +703,7 @@ private fun ServerStatusBadge(
     onClick: () -> Unit
 ) {
     val (dotColor, label) = if (generationMode == GenerationMode.ON_DEVICE) {
-        StatusSuccess to "Built-In Engine Ready"
+        StatusSuccess to "Built-In 3D Carver Ready"
     } else {
         when (healthState) {
             ServerHealthUiState.Idle -> MaterialTheme.colorScheme.secondary to "Server: ${serverUrl.removePrefix("http://").removePrefix("https://")}"
